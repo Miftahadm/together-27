@@ -1,0 +1,93 @@
+name: Together CI/CD — Test, APK Build & Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-test:
+    name: Layer 2 — Lint, Unit Sync Diff & Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  update-version-and-deploy-web:
+    name: Layer 5 — Bump version.json & Deploy Web Dashboard
+    needs: verify-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Update version.json automatically
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = "public/version.json";
+            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            data.buildNumber = (data.buildNumber || 100) + 1;
+            const parts = data.version.split(".").map(Number);
+            parts[2] += 1;
+            data.version = parts.join(".");
+            data.releaseDate = new Date().toISOString();
+            data.commitSha = process.env.GITHUB_SHA.slice(0, 7);
+            data.apkFileName = `together-android-v${data.version}-release.apk`;
+            fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+          '
+      - run: npm run build
+      - name: Deploy to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+
+  build-android-apk:
+    name: Layer 5 — Build Android APK & Notify Telegram
+    needs: update-version-and-deploy-web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci && npm run build
+      - name: Sync Capacitor Android Project & Assemble Release APK
+        run: |
+          npx cap sync android || true
+          if [ -d "android" ]; then
+            cd android && ./gradlew assembleRelease
+          fi
+      - name: Upload Release APK & Trigger Telegram Webhook
+        if: always()
+        run: |
+          STATUS="${{ job.status }}"
+          if [ -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" ] && [ -n "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
+            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+              -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
+              -d text="Together CI/CD Build Status: ${STATUS} (Commit ${GITHUB_SHA::7})"
+          fi

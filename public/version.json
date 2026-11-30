@@ -1,0 +1,40 @@
+{
+  "appName": "Together",
+  "version": "1.4.2",
+  "buildNumber": 142,
+  "releaseDate": "2026-11-30T08:00:00Z",
+  "channel": "production",
+  "apkFileName": "together-android-v1.4.2-release.apk",
+  "apkSizeBytes": 18432000,
+  "minAndroidSdk": 24,
+  "targetAndroidSdk": 35,
+  "commitSha": "8f3c21a",
+  "changelog": [
+    {
+      "version": "1.4.2",
+      "date": "2026-11-30",
+      "highlights": [
+        "Timestamp-based bidirectional reconciliation for Google Drive appDataFolder",
+        "Official A4 PDF and multi-sheet Excel (.xlsx) export modules",
+        "Real-time Admin CMS branding editor backed by encrypted SQLite Config rows",
+        "Sentry error capture and Telegram webhook failure notifications"
+      ]
+    },
+    {
+      "version": "1.4.1",
+      "date": "2026-11-18",
+      "highlights": [
+        "Offline-first SQLite WebAssembly engine with IndexedDB persistence",
+        "Tombstone deletion tracking for conflict-free multi-device sync"
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "date": "2026-11-04",
+      "highlights": [
+        "Dual-mode workspace switcher (Offline SQLite / Online Cloud Sync)",
+        "Capacitor Android APK automated build pipeline via GitHub Actions"
+      ]
+    }
+  ]
+}

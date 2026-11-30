@@ -1,0 +1,28 @@
+# Together Project Rules (.cursorrules) - Layer 1 Governance
+
+## 1. Naming Conventions
+- Enforce strict `camelCase` for all TypeScript variables, functions, object properties, SQLite helper payloads, and JSON sync contracts.
+- Use `PascalCase` exclusively for React components, TypeScript interfaces, type aliases, and enum identifiers.
+- Database table names (`Config`, `Tasks`, `SyncLogs`) use `PascalCase` while column identifiers use `camelCase`.
+
+## 2. Zero Hardcoded UI Strings (CMS-First Architecture)
+- NEVER hardcode visible brand titles, workspace headings, hero copy, tagline text, accent colors, logo URLs, export organization headers, or footer notices directly in React JSX components.
+- Every UI branding and copy token MUST be resolved dynamically from the local SQLite `Config` table (`useAppConfig()` / `configMap`) so the Admin can customize UI/UX in real time without touching source code.
+
+## 3. Admin Security & PIN Protection
+- Admin CMS mutations require a server-verified session Bearer token stored strictly in React memory (never `localStorage` or `sessionStorage`).
+- Initial access uses the server-configured `ADMIN_PASSCODE` environment secret (or the first-run claimed passcode hashed via `crypto.scryptSync`), followed by rotation to a dedicated 4-6 digit Admin PIN.
+- Passcode/PIN verification MUST occur exclusively on the server using constant-time comparison (`crypto.timingSafeEqual`).
+
+## 4. Local Encryption for Sensitive Data
+- Any `Config` row marked `isEncrypted = 1` (such as webhook targets, private workspace keys, or restricted organization metadata) MUST be encrypted using Web Crypto API `AES-GCM` (`src/utils/cryptoVault.ts`) before persisting into SQLite.
+- Google Drive OAuth access tokens MUST remain strictly in-memory and target only the restricted `drive.appdata` space (`https://www.googleapis.com/auth/drive.appdata`).
+
+## 5. Offline-First & Timestamp Reconciliation
+- All task and config writes commit first to local SQLite (`sql.js` backed by IndexedDB) with a monotonic UTC millisecond `updatedAt` timestamp and `syncStatus` marker.
+- Cloud reconciliation resolves conflicts deterministically by comparing `updatedAt` timestamps and preserving tombstones (`deletedAt`).
+- Every destructive or remote-overwriting Google Drive operation MUST display an explicit confirmation dialog to the user before execution.
+
+## 6. Monitoring & Verification Standards
+- Capture runtime and sync exceptions via `@sentry/react` and dispatch sync/release failures to the server Telegram webhook endpoint (`/api/monitoring/telegram`).
+- Run unit tests for sync reconciliation diffing and integration specs for PDF/Excel exports on every pull request and release push.

@@ -1,0 +1,6 @@
+{
+  "name": "Together",
+  "description": "Offline-first team task management and collaboration workspace with Google Drive AppData sync, SQLite storage, official PDF/Excel exports, Admin CMS, and automated release pipelines.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
