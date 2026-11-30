@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Database, KeyRound, Lock, RotateCcw, Save, Shield, Upload } from 'lucide-react';
+import { Database, RotateCcw, Save, Sliders, Upload } from 'lucide-react';
 import { DEFAULT_APP_CONFIG, sqliteEngine } from '../db/sqliteEngine.ts';
 import type { LocaleStrings } from '../i18n/translations.ts';
 import { TRANSLATIONS } from '../i18n/translations.ts';
@@ -8,15 +8,7 @@ import type { AppConfigMap, AppLocale } from '../types/together.ts';
 interface AdminCmsPanelProps {
   config: AppConfigMap;
   strings: LocaleStrings;
-  adminToken: string | null;
-  onAdminTokenChange: (token: string | null) => void;
   onConfigSaved: () => Promise<void>;
-}
-
-interface AdminAuthStatus {
-  isClaimed: boolean;
-  envOverrideActive: boolean;
-  hasPinConfigured: boolean;
 }
 
 const ACCENT_SWATCHES = [
@@ -30,22 +22,11 @@ const ACCENT_SWATCHES = [
 export function AdminCmsPanel({
   config,
   strings,
-  adminToken,
-  onAdminTokenChange,
   onConfigSaved,
 }: AdminCmsPanelProps) {
-  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
-  const [secretInput, setSecretInput] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-
   const [draft, setDraft] = useState<AppConfigMap>(config);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const [newPin, setNewPin] = useState('');
-  const [pinMessage, setPinMessage] = useState<string | null>(null);
-  const [pinError, setPinError] = useState<string | null>(null);
 
   const [dbStats, setDbStats] = useState<{
     totalTasks: number;
@@ -61,58 +42,15 @@ export function AdminCmsPanel({
 
   useEffect(() => {
     let active = true;
-    const loadStatusAndStats = async () => {
-      try {
-        const res = await fetch('/api/admin/status');
-        if (res.ok && active) {
-          setAuthStatus((await res.json()) as AdminAuthStatus);
-        }
-      } catch {
-        // Offline fallback
-      }
+    const loadStats = async () => {
       const diag = await sqliteEngine.getDiagnostics();
       if (active) setDbStats(diag);
     };
-    void loadStatusAndStats();
+    void loadStats();
     return () => {
       active = false;
     };
-  }, [adminToken]);
-
-  const handleClaimOrLogin = async (e: FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthBusy(true);
-    try {
-      const endpoint = authStatus && !authStatus.isClaimed ? '/api/admin/claim' : '/api/admin/login';
-      const bodyKey = endpoint === '/api/admin/claim' ? 'passcode' : 'secret';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [bodyKey]: secretInput }),
-      });
-      const data = (await res.json()) as {
-        token?: string;
-        error?: string;
-        hasPinConfigured?: boolean;
-      };
-      if (!res.ok || !data.token) {
-        setAuthError(data.error || 'Authentication failed.');
-        return;
-      }
-      onAdminTokenChange(data.token);
-      setSecretInput('');
-      setAuthStatus((prev) =>
-        prev
-          ? { ...prev, isClaimed: true, hasPinConfigured: Boolean(data.hasPinConfigured) }
-          : { isClaimed: true, envOverrideActive: false, hasPinConfigured: Boolean(data.hasPinConfigured) }
-      );
-    } catch {
-      setAuthError('Unable to reach server for Admin verification.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
+  }, [config]);
 
   const handleSaveConfig = async (e: FormEvent) => {
     e.preventDefault();
@@ -157,34 +95,6 @@ export function AdminCmsPanel({
     reader.readAsDataURL(file);
   };
 
-  const handleSetPin = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!adminToken) return;
-    setPinError(null);
-    setPinMessage(null);
-
-    try {
-      const res = await fetch('/api/admin/pin', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ pin: newPin }),
-      });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok) {
-        setPinError(data.error || 'Failed to update Admin PIN.');
-        return;
-      }
-      setNewPin('');
-      setPinMessage(strings.admin.rotatePin);
-      setAuthStatus((prev) => (prev ? { ...prev, hasPinConfigured: true } : prev));
-    } catch {
-      setPinError('Failed to save Admin PIN.');
-    }
-  };
-
   const handleDownloadSqliteBinary = async () => {
     const bytes = await sqliteEngine.exportDatabaseBinary();
     const copy = new Uint8Array(bytes.byteLength);
@@ -198,89 +108,18 @@ export function AdminCmsPanel({
     URL.revokeObjectURL(url);
   };
 
-  if (!adminToken) {
-    const needsFirstRunClaim = authStatus && !authStatus.isClaimed;
-
-    return (
-      <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-900">
-            <Lock className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              {needsFirstRunClaim ? strings.admin.firstRunTitle : strings.admin.authTitle}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {needsFirstRunClaim ? strings.admin.firstRunDesc : strings.admin.authDesc}
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleClaimOrLogin} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              {needsFirstRunClaim ? strings.admin.claimLabel : strings.admin.loginLabel}
-            </label>
-            <input
-              type="password"
-              required
-              minLength={4}
-              value={secretInput}
-              onChange={(e) => setSecretInput(e.target.value)}
-              placeholder={
-                needsFirstRunClaim
-                  ? strings.admin.claimPlaceholder
-                  : strings.admin.loginPlaceholder
-              }
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {authError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
-              {authError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={authBusy}
-            style={{ backgroundColor: config.accentColor }}
-            className="w-full rounded-lg px-4 py-2.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-          >
-            {authBusy
-              ? strings.admin.verifying
-              : needsFirstRunClaim
-              ? strings.admin.claimBtn
-              : strings.admin.unlockBtn}
-          </button>
-        </form>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <Shield className="h-5 w-5 text-emerald-700 shrink-0" />
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              {strings.admin.studioTitle}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {strings.admin.studioDesc}
-            </p>
-          </div>
+      <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5">
+        <Sliders className="h-5 w-5 text-slate-700 shrink-0" />
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            {strings.admin.studioTitle}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {strings.admin.studioDesc}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onAdminTokenChange(null)}
-          className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-        >
-          {strings.admin.lockSession}
-        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -509,41 +348,8 @@ export function AdminCmsPanel({
           </div>
         </form>
 
-        {/* Security PIN Rotation + SQLite Storage Inspector */}
+        {/* Local SQLite Storage Inspector */}
         <div className="space-y-6">
-          <form
-            onSubmit={handleSetPin}
-            className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
-          >
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 text-slate-700" />
-              <h3 className="text-sm font-semibold text-slate-900">
-                {strings.admin.pinTitle}
-              </h3>
-            </div>
-            <p className="text-xs leading-relaxed text-slate-500">
-              {strings.admin.pinDesc}
-            </p>
-            <input
-              type="password"
-              inputMode="numeric"
-              pattern="\d{4,6}"
-              required
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value)}
-              placeholder={strings.admin.pinPlaceholder}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
-            />
-            {pinError && <p className="text-xs text-red-700">{pinError}</p>}
-            {pinMessage && <p className="text-xs text-emerald-700">{pinMessage}</p>}
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-            >
-              {authStatus?.hasPinConfigured ? strings.admin.rotatePin : strings.admin.enablePin}
-            </button>
-          </form>
-
           <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex items-center gap-2">
               <Database className="h-4 w-4 text-slate-700" />

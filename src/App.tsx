@@ -43,9 +43,6 @@ export default function App() {
   const [googleUser, setGoogleUser] = useState<User | null>(null);
   const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
 
-  // Admin CMS Session Token (held strictly in memory)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-
   // Modals & Notification Banner
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskRecord | null>(null);
@@ -345,8 +342,6 @@ export default function App() {
           <AdminCmsPanel
             config={config}
             strings={strings}
-            adminToken={adminToken}
-            onAdminTokenChange={setAdminToken}
             onConfigSaved={refreshFromSqlite}
           />
         )}

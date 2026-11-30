@@ -9,10 +9,8 @@
 - NEVER hardcode visible brand titles, workspace headings, hero copy, tagline text, accent colors, logo URLs, export organization headers, or footer notices directly in React JSX components.
 - Every UI branding and copy token MUST be resolved dynamically from the local SQLite `Config` table (`useAppConfig()` / `configMap`) so the Admin can customize UI/UX in real time without touching source code.
 
-## 3. Admin Security & PIN Protection
-- Admin CMS mutations require a server-verified session Bearer token stored strictly in React memory (never `localStorage` or `sessionStorage`).
-- Initial access uses the server-configured `ADMIN_PASSCODE` environment secret (or the first-run claimed passcode hashed via `crypto.scryptSync`), followed by rotation to a dedicated 4-6 digit Admin PIN.
-- Passcode/PIN verification MUST occur exclusively on the server using constant-time comparison (`crypto.timingSafeEqual`).
+## 3. Offline-First Local CMS Access
+- The Admin CMS Studio operates directly against the local SQLite `Config` table with zero network or passcode gate so any user on the installed device can customize branding, language, and copy completely offline.
 
 ## 4. Local Encryption for Sensitive Data
 - Any `Config` row marked `isEncrypted = 1` (such as webhook targets, private workspace keys, or restricted organization metadata) MUST be encrypted using Web Crypto API `AES-GCM` (`src/utils/cryptoVault.ts`) before persisting into SQLite.

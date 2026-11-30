@@ -17,7 +17,7 @@ interface DevOpsApkPanelProps {
 const CURSOR_RULES_PREVIEW = `# Together Project Rules (.cursorrules)
 - Enforce strict camelCase across TypeScript & SQLite helpers
 - Zero hardcoded UI strings: read branding/copy from SQLite Config
-- Server-verified Admin passcode -> 4-6 digit Admin PIN rotation
+- Open offline-first CMS Studio backed directly by local SQLite
 - AES-GCM local encryption for sensitive Config entries (isEncrypted = 1)
 - Timestamp-based reconciliation (updatedAt + deletedAt tombstones)
 - Mandatory user confirmation dialog before Drive mutations`;

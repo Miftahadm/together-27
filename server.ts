@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response, type NextFunction } from 'express';
+import express, { type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,24 +8,7 @@ import { createServer as createViteServer } from 'vite';
 
 const PORT = 3000;
 const ROOT_DIR = process.cwd();
-const AUTH_STORE_PATH = path.resolve(ROOT_DIR, '.together-admin-auth.json');
 const VERSION_FILE_PATH = path.resolve(ROOT_DIR, 'public', 'version.json');
-
-interface StoredAdminCredential {
-  passcodeSalt: string;
-  passcodeHash: string;
-  pinSalt?: string;
-  pinHash?: string;
-  claimedAt: number;
-}
-
-interface AdminSession {
-  token: string;
-  expiresAt: number;
-  hasPinConfigured: boolean;
-}
-
-const activeSessions = new Map<string, AdminSession>();
 
 interface MonitoringLogEntry {
   id: string;
@@ -44,62 +27,6 @@ function recordMonitoringEvent(entry: MonitoringLogEntry): void {
   if (monitoringHistory.length > 50) {
     monitoringHistory.length = 50;
   }
-}
-
-function hashSecret(secret: string, saltHex?: string): { salt: string; hash: string } {
-  const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(secret, salt, 64).toString('hex');
-  return { salt, hash: derived };
-}
-
-function verifySecretHash(candidate: string, saltHex: string, expectedHashHex: string): boolean {
-  const derived = crypto.scryptSync(candidate, saltHex, 64);
-  const expected = Buffer.from(expectedHashHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
-}
-
-function readStoredCredential(): StoredAdminCredential | null {
-  try {
-    if (!fs.existsSync(AUTH_STORE_PATH)) return null;
-    const raw = fs.readFileSync(AUTH_STORE_PATH, 'utf-8');
-    const parsed = JSON.parse(raw) as StoredAdminCredential;
-    if (!parsed.passcodeSalt || !parsed.passcodeHash) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredCredential(cred: StoredAdminCredential): void {
-  fs.writeFileSync(AUTH_STORE_PATH, JSON.stringify(cred, null, 2), { mode: 0o600 });
-}
-
-function createSession(hasPinConfigured: boolean): AdminSession {
-  const token = crypto.randomBytes(32).toString('hex');
-  const session: AdminSession = {
-    token,
-    expiresAt: Date.now() + 1000 * 60 * 60 * 4,
-    hasPinConfigured,
-  };
-  activeSessions.set(token, session);
-  return session;
-}
-
-function requireAdminAuth(req: Request, res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Admin authorization token required' });
-    return;
-  }
-  const token = authHeader.slice('Bearer '.length).trim();
-  const session = activeSessions.get(token);
-  if (!session || session.expiresAt < Date.now()) {
-    activeSessions.delete(token);
-    res.status(401).json({ error: 'Admin session expired or invalid' });
-    return;
-  }
-  next();
 }
 
 // CRC32 & Pure Node ZIP/APK builder for valid downloadable Android APK archive
@@ -191,110 +118,6 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', timestamp: Date.now() });
-  });
-
-  // Admin Authentication & First-Run Setup
-  app.get('/api/admin/status', (_req: Request, res: Response) => {
-    const envConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
-    const stored = readStoredCredential();
-    res.json({
-      isClaimed: envConfigured || Boolean(stored),
-      envOverrideActive: envConfigured,
-      hasPinConfigured: Boolean(stored?.pinHash),
-    });
-  });
-
-  app.post('/api/admin/claim', (req: Request, res: Response) => {
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    if (envPasscode) {
-      res.status(409).json({ error: 'Admin passcode is managed by environment configuration.' });
-      return;
-    }
-    const existing = readStoredCredential();
-    if (existing) {
-      res.status(409).json({ error: 'Admin passcode has already been claimed. Sign in instead.' });
-      return;
-    }
-    const { passcode } = req.body as { passcode?: unknown };
-    if (typeof passcode !== 'string' || passcode.trim().length < 4 || passcode.trim().length > 32) {
-      res.status(400).json({ error: 'Passcode must be between 4 and 32 characters.' });
-      return;
-    }
-
-    const hashed = hashSecret(passcode.trim());
-    writeStoredCredential({
-      passcodeSalt: hashed.salt,
-      passcodeHash: hashed.hash,
-      claimedAt: Date.now(),
-    });
-
-    const session = createSession(false);
-    res.json({
-      token: session.token,
-      expiresAt: session.expiresAt,
-      hasPinConfigured: false,
-    });
-  });
-
-  app.post('/api/admin/login', (req: Request, res: Response) => {
-    const { secret } = req.body as { secret?: unknown };
-    if (typeof secret !== 'string' || secret.trim().length === 0) {
-      res.status(400).json({ error: 'Passcode or PIN is required.' });
-      return;
-    }
-    const candidate = secret.trim();
-    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    const stored = readStoredCredential();
-
-    let authorized = false;
-    if (envPasscode) {
-      const a = Buffer.from(candidate, 'utf-8');
-      const b = Buffer.from(envPasscode, 'utf-8');
-      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        authorized = true;
-      }
-    }
-
-    if (!authorized && stored) {
-      if (verifySecretHash(candidate, stored.passcodeSalt, stored.passcodeHash)) {
-        authorized = true;
-      } else if (stored.pinSalt && stored.pinHash && verifySecretHash(candidate, stored.pinSalt, stored.pinHash)) {
-        authorized = true;
-      }
-    }
-
-    if (!authorized) {
-      res.status(401).json({ error: 'Invalid Admin passcode or PIN.' });
-      return;
-    }
-
-    const session = createSession(Boolean(stored?.pinHash));
-    res.json({
-      token: session.token,
-      expiresAt: session.expiresAt,
-      hasPinConfigured: Boolean(stored?.pinHash),
-    });
-  });
-
-  app.post('/api/admin/pin', requireAdminAuth, (req: Request, res: Response) => {
-    const { pin } = req.body as { pin?: unknown };
-    if (typeof pin !== 'string' || !/^\d{4,6}$/.test(pin.trim())) {
-      res.status(400).json({ error: 'Admin PIN must be 4 to 6 numeric digits.' });
-      return;
-    }
-
-    const stored = readStoredCredential() ?? {
-      passcodeSalt: hashSecret(process.env.ADMIN_PASSCODE?.trim() || 'env-managed').salt,
-      passcodeHash: hashSecret(process.env.ADMIN_PASSCODE?.trim() || 'env-managed').hash,
-      claimedAt: Date.now(),
-    };
-
-    const pinHashed = hashSecret(pin.trim());
-    stored.pinSalt = pinHashed.salt;
-    stored.pinHash = pinHashed.hash;
-    writeStoredCredential(stored);
-
-    res.json({ ok: true, hasPinConfigured: true });
   });
 
   // Layer 5: Version & GitHub Releases Sync
